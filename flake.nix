@@ -17,8 +17,23 @@
         default = pkgs.rustPlatform.buildRustPackage {
           pname = "jailexec";
           version = "0.1.0";
-          src = pkgs.lib.cleanSource self;
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./Cargo.toml
+              ./Cargo.lock
+              ./src
+              ./tests
+            ];
+          };
           cargoLock.lockFile = ./Cargo.lock;
+        };
+      });
+
+      checks = forAllSystems (pkgs: {
+        vm = import ./nix/vm-test.nix {
+          inherit pkgs;
+          jailexec = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
         };
       });
 

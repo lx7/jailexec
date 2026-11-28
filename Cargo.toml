@@ -1,0 +1,6 @@
+[package]
+name = "jailexec"
+version = "0.1.0"
+edition = "2024"
+description = "Run a program in a minimal jail"
+license = "MIT"

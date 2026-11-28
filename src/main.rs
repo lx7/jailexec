@@ -1,3 +1,7 @@
+macro_rules! fail {
+    ($($message:tt)*) => { return Err(format!($($message)*)) };
+}
+
 mod config;
 
 use config::{Config, USAGE};

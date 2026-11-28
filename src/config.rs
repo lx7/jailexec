@@ -20,14 +20,14 @@ impl Config {
                 Some("--") => {
                     let command: Vec<OsString> = args.collect();
                     if command.is_empty() {
-                        return Err("missing command after `--`".into());
+                        fail!("missing command after `--`");
                     }
                     return Ok(Config { command });
                 }
-                _ => return Err(format!("unknown option: {}", arg.display())),
+                _ => fail!("unknown option: {}", arg.display()),
             }
         }
-        Err("missing `--` before the command".into())
+        fail!("missing `--` before the command")
     }
 }
 

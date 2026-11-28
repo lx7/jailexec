@@ -8,7 +8,8 @@ pub const USAGE: &str = concat!(
 
 #[derive(Debug, PartialEq)]
 pub struct Config {
-    pub command: Vec<OsString>,
+    pub program: OsString,
+    pub args: Vec<OsString>,
 }
 
 impl Config {
@@ -17,17 +18,16 @@ impl Config {
 
         while let Some(arg) = args.next() {
             match arg.to_str() {
-                Some("--") => {
-                    let command: Vec<OsString> = args.collect();
-                    if command.is_empty() {
-                        fail!("missing command after `--`");
-                    }
-                    return Ok(Config { command });
-                }
+                Some("--") => break,
                 _ => fail!("unknown option: {}", arg.display()),
             }
         }
-        fail!("missing `--` before the command")
+
+        let Some(program) = args.next() else {
+            fail!("missing command");
+        };
+        let args = args.collect();
+        Ok(Config { program, args })
     }
 }
 
@@ -44,7 +44,8 @@ mod tests {
     fn tail_after_the_separator_is_the_command() {
         let config = Config::parse(os_str(&["--", "prog", "--", "-x"])).unwrap();
 
-        assert_eq!(config.command, os_str(&["prog", "--", "-x"]));
+        assert_eq!(config.program, "prog");
+        assert_eq!(config.args, os_str(&["--", "-x"]));
     }
 
     #[test]

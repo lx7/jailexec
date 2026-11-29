@@ -23,6 +23,7 @@ fn jail_command(args: &[&str]) -> Command {
 }
 
 #[test]
+#[ignore = "needs root"]
 fn program_exit_code_gets_passed_through() {
     let output = jail(&["sh", "-c", "exit 7"]);
 
@@ -30,6 +31,7 @@ fn program_exit_code_gets_passed_through() {
 }
 
 #[test]
+#[ignore = "needs root"]
 fn program_reads_stdin_and_writes_stdout() {
     let (stdin, mut input) = io::pipe().unwrap();
     input.write_all(b"hi\n").unwrap();
@@ -41,6 +43,7 @@ fn program_reads_stdin_and_writes_stdout() {
 }
 
 #[test]
+#[ignore = "needs root"]
 fn missing_program_exits_127() {
     let output = jailexec().args(["--", "/nonexistent"]).output().unwrap();
 
@@ -49,10 +52,28 @@ fn missing_program_exits_127() {
 }
 
 #[test]
+#[ignore = "needs root"]
 fn signal_gets_raised_on_self() {
     let output = jail(&["sh", "-c", "ulimit -s 256; f() { f; }; f"]);
 
     assert_eq!(output.status.signal(), Some(libc::SIGSEGV));
+}
+
+#[test]
+#[ignore = "needs root"]
+fn program_is_pid_1() {
+    let output = jail(&["sh", "-c", "echo $$"]);
+
+    assert_eq!(output.stdout, b"1\n");
+}
+
+#[test]
+#[ignore = "needs root"]
+fn program_cannot_signal_host_processes() {
+    let host_pid = std::process::id().to_string();
+    let output = jail(&["kill", "-0", &host_pid]);
+
+    assert_ne!(output.status.code(), Some(0));
 }
 
 #[test]

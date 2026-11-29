@@ -5,9 +5,12 @@ macro_rules! fail {
 mod config;
 
 use config::{Config, USAGE};
-use nix::sys::{
-    resource::{Resource, setrlimit},
-    signal::{self, SigHandler, SigSet, Signal, raise},
+use nix::{
+    sched::{CloneFlags, unshare},
+    sys::{
+        resource::{Resource, setrlimit},
+        signal::{self, SigHandler, SigSet, Signal, raise},
+    },
 };
 use std::{
     env, io,
@@ -25,6 +28,11 @@ fn main() -> ExitCode {
             return ExitCode::from(125);
         }
     };
+
+    if let Err(error) = unshare(CloneFlags::CLONE_NEWPID) {
+        eprintln!("{NAME}: unshare PID namespace: {error}");
+        return ExitCode::from(125);
+    }
 
     let status = match Command::new(&config.program).args(&config.args).status() {
         Ok(status) => status,

@@ -11,16 +11,20 @@ fn jailexec() -> Command {
     Command::new(env::var_os("JAILEXEC").unwrap_or(cargo_bin_path))
 }
 
-fn run(args: &[&str]) -> Output {
-    jailexec()
-        .args(args)
-        .output()
-        .expect("jailexec should start")
+fn jail(args: &[&str]) -> Output {
+    jail_command(args).output().unwrap()
+}
+
+fn jail_command(args: &[&str]) -> Command {
+    let busybox = env::var_os("JAILEXEC_BUSYBOX").expect("JAILEXEC_BUSYBOX names a static busybox");
+    let mut command = jailexec();
+    command.arg("--").arg(busybox).args(args);
+    command
 }
 
 #[test]
 fn program_exit_code_gets_passed_through() {
-    let output = run(&["--", "sh", "-c", "exit 7"]);
+    let output = jail(&["sh", "-c", "exit 7"]);
 
     assert_eq!(output.status.code(), Some(7));
 }
@@ -31,18 +35,14 @@ fn program_reads_stdin_and_writes_stdout() {
     input.write_all(b"hi\n").unwrap();
     drop(input);
 
-    let output = jailexec()
-        .args(["--", "cat"])
-        .stdin(stdin)
-        .output()
-        .unwrap();
+    let output = jail_command(&["cat"]).stdin(stdin).output().unwrap();
 
     assert_eq!(output.stdout, b"hi\n");
 }
 
 #[test]
 fn missing_program_exits_127() {
-    let output = run(&["--", "/nonexistent"]);
+    let output = jailexec().args(["--", "/nonexistent"]).output().unwrap();
 
     assert_eq!(output.status.code(), Some(127));
     assert!(String::from_utf8_lossy(&output.stderr).contains("/nonexistent"));
@@ -50,9 +50,9 @@ fn missing_program_exits_127() {
 
 #[test]
 fn signal_gets_raised_on_self() {
-    let output = run(&["--", "sh", "-c", "kill -TERM $$"]);
+    let output = jail(&["sh", "-c", "ulimit -s 256; f() { f; }; f"]);
 
-    assert_eq!(output.status.signal(), Some(libc::SIGTERM));
+    assert_eq!(output.status.signal(), Some(libc::SIGSEGV));
 }
 
 #[test]

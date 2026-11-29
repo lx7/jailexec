@@ -28,7 +28,9 @@ pkgs.testers.runNixOSTest {
 
     with subtest("run tests as root"):
         print(machine.succeed(
-            "JAILEXEC=${jailexec}/bin/jailexec ${tests}/bin/jailexec-tests --include-ignored"
+            "JAILEXEC=${jailexec}/bin/jailexec "
+            "JAILEXEC_BUSYBOX=${pkgs.pkgsStatic.busybox}/bin/busybox "
+            "${tests}/bin/jailexec-tests --include-ignored"
         ))
   '';
 }

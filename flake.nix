@@ -46,6 +46,7 @@
             pkgs.rust-analyzer
             pkgs.strace
           ];
+          JAILEXEC_BUSYBOX = "${pkgs.pkgsStatic.busybox}/bin/busybox";
         };
       });
     };

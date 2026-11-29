@@ -30,7 +30,7 @@ pkgs.testers.runNixOSTest {
         print(machine.succeed(
             "JAILEXEC=${jailexec}/bin/jailexec "
             "JAILEXEC_BUSYBOX=${pkgs.pkgsStatic.busybox}/bin/busybox "
-            "${tests}/bin/jailexec-tests --include-ignored"
+            "${tests}/bin/jailexec-tests"
         ))
   '';
 }

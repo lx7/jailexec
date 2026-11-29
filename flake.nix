@@ -27,6 +27,7 @@
             ];
           };
           cargoLock.lockFile = ./Cargo.lock;
+          cargoTestFlags = [ "--bins" ];
         };
       });
 

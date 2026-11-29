@@ -1,3 +1,4 @@
+use anyhow::{Result, bail};
 use std::ffi::OsString;
 
 pub const USAGE: &str = concat!(
@@ -13,18 +14,18 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Config, String> {
+    pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Config> {
         let mut args = args.into_iter();
 
         while let Some(arg) = args.next() {
             match arg.to_str() {
                 Some("--") => break,
-                _ => fail!("unknown option: {}", arg.display()),
+                _ => bail!("unknown option: {}", arg.display()),
             }
         }
 
         let Some(program) = args.next() else {
-            fail!("missing command");
+            bail!("missing command");
         };
         let args = args.collect();
         Ok(Config { program, args })

@@ -81,10 +81,12 @@ mod pid_namespace {
     use super::*;
 
     #[test]
-    fn program_is_pid_1() {
-        let output = jailexec_busybox(&["sh", "-c", "echo $$"]).output().unwrap();
+    fn program_is_pid_2_under_init_pid_1() {
+        let output = jailexec_busybox(&["sh", "-c", "echo $$ $PPID"])
+            .output()
+            .unwrap();
 
-        assert_eq!(output.stdout, b"1\n");
+        assert_eq!(output.stdout, b"2 1\n");
     }
 
     #[test]

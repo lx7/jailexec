@@ -8,6 +8,7 @@ use std::{
     io::{self, Read, Write},
     os::unix::process::ExitStatusExt,
     process::{Child, Command, Stdio},
+    time::{Duration, Instant},
 };
 
 fn jailexec() -> Command {
@@ -20,6 +21,17 @@ fn jailexec_busybox(args: &[&str]) -> Command {
     let mut command = jailexec();
     command.arg("--").arg(busybox).args(args);
     command
+}
+
+fn running_jail() -> Child {
+    let script = "echo ready; exec \"$JAILEXEC_BUSYBOX\" sleep 10";
+    let mut jail = jailexec_busybox(&["sh", "-c", script])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = jail.stdout.as_mut().unwrap();
+    stdout.read_exact(&mut [0; 6]).unwrap();
+    jail
 }
 
 fn send_signal(child: &Child, signal: Signal) {
@@ -83,6 +95,19 @@ mod supervision {
 
         assert_eq!(output.status.signal(), Some(libc::SIGSEGV));
     }
+
+    #[test]
+    fn program_dies_with_jailexec() {
+        let mut jail = running_jail();
+        let mut stdout = jail.stdout.take().unwrap();
+
+        send_signal(&jail, Signal::SIGKILL);
+        let killed = Instant::now();
+        stdout.read_to_end(&mut Vec::new()).unwrap();
+
+        assert!(killed.elapsed() < Duration::from_secs(5));
+        jail.wait().unwrap();
+    }
 }
 
 mod pid_namespace {
@@ -113,15 +138,7 @@ mod signal_forwarding {
 
     #[test]
     fn sigterm_stops_a_program_without_handler() {
-        let mut jail = jailexec_busybox(&[
-            "sh",
-            "-c",
-            "echo ready; exec \"$JAILEXEC_BUSYBOX\" sleep 10",
-        ])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-        jail.stdout.take().unwrap().read_exact(&mut [0; 6]).unwrap();
+        let mut jail = running_jail();
 
         send_signal(&jail, Signal::SIGTERM);
 

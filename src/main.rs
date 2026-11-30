@@ -6,11 +6,12 @@ use nix::{
     errno::Errno,
     sched::{CloneFlags, unshare},
     sys::{
+        prctl::set_pdeathsig,
         resource::{Resource, setrlimit},
         signal::{self, SaFlags, SigAction, SigHandler, SigSet, Signal, raise, sigaction},
         wait::{WaitStatus, waitpid},
     },
-    unistd::{ForkResult, Pid, fork},
+    unistd::{ForkResult, fork},
 };
 use std::{
     env,
@@ -41,15 +42,13 @@ fn run(config: &Config) -> Result<ExitCode> {
     let (reader, writer) = io::pipe().context("pipe")?;
     forward_signals().context("forward signals")?;
 
-    let pid1 = spawn(|| report_exit(init(config), &writer)).context("fork init")?;
-    drop(writer);
-    supervise(pid1).context("supervise init")?;
+    supervise(|| report_exit(init(config), writer)).context("supervise init")?;
     handle_exit(reader)
 }
 
 fn init(config: &Config) -> io::Result<WaitStatus> {
-    let pid2 = spawn(|| exec(config))?;
-    supervise(pid2)
+    set_pdeathsig(Signal::SIGKILL)?;
+    supervise(|| exec(config))
 }
 
 fn exec(config: &Config) -> ! {
@@ -59,21 +58,17 @@ fn exec(config: &Config) -> ! {
     process::exit(if not_found { 127 } else { 126 })
 }
 
-fn spawn(run_child: impl FnOnce()) -> io::Result<Pid> {
+fn supervise(run_child: impl FnOnce()) -> io::Result<WaitStatus> {
     // SAFETY: jailexec is single-threaded, no lock can be held at this point.
-    match unsafe { fork() }? {
+    let child = match unsafe { fork() }? {
         ForkResult::Child => {
             run_child();
             process::exit(0)
         }
-        ForkResult::Parent { child } => {
-            CHILD.store(child.as_raw(), Ordering::Relaxed);
-            Ok(child)
-        }
-    }
-}
+        ForkResult::Parent { child } => child,
+    };
+    FORWARD_TO.store(child.as_raw(), Ordering::Relaxed);
 
-fn supervise(child: Pid) -> io::Result<WaitStatus> {
     loop {
         match waitpid(None, None) {
             Ok(status) if status.pid() == Some(child) => return Ok(status),
@@ -83,10 +78,10 @@ fn supervise(child: Pid) -> io::Result<WaitStatus> {
     }
 }
 
-static CHILD: AtomicI32 = AtomicI32::new(0);
+static FORWARD_TO: AtomicI32 = AtomicI32::new(0);
 
 extern "C" fn forward(signal: libc::c_int) {
-    let child = CHILD.load(Ordering::Relaxed);
+    let child = FORWARD_TO.load(Ordering::Relaxed);
     if child > 0 {
         // SAFETY: kill is async-signal-safe and takes plain integers.
         unsafe { libc::kill(child, signal) };
@@ -113,7 +108,7 @@ fn forward_signals() -> nix::Result<()> {
     Ok(())
 }
 
-fn report_exit(result: io::Result<WaitStatus>, mut pipe: &PipeWriter) {
+fn report_exit(result: io::Result<WaitStatus>, mut pipe: PipeWriter) {
     let msg = match result {
         Ok(WaitStatus::Exited(_, code)) => code,
         Ok(WaitStatus::Signaled(_, sig, _)) => -(sig as i32),

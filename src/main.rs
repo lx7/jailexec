@@ -1,6 +1,6 @@
 mod config;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use config::{Config, USAGE};
 use nix::{
     errno::Errno,
@@ -8,7 +8,7 @@ use nix::{
     sys::{
         prctl::set_pdeathsig,
         resource::{Resource, setrlimit},
-        signal::{self, SaFlags, SigAction, SigHandler, SigSet, Signal, raise, sigaction},
+        signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, raise, sigaction, signal},
         wait::{WaitStatus, waitpid},
     },
     unistd::{ForkResult, fork},
@@ -124,17 +124,18 @@ fn report_exit(result: io::Result<WaitStatus>, mut pipe: PipeWriter) {
 fn handle_exit(mut pipe: PipeReader) -> Result<ExitCode> {
     let mut raw = [0; 4];
     pipe.read_exact(&mut raw).context("no exit status")?;
-    let status = i32::from_ne_bytes(raw);
-    if status >= 0 {
-        return Ok(ExitCode::from(status as u8));
-    }
-    let sig = -status;
 
-    if let Ok(sig) = Signal::try_from(sig) {
-        let _ = setrlimit(Resource::RLIMIT_CORE, 0, 0);
-        // SAFETY: SigDfl installs no handler, so no code runs in signal context.
-        let _ = unsafe { signal::signal(sig, SigHandler::SigDfl) };
-        let _ = raise(sig);
+    match i32::from_ne_bytes(raw) {
+        code @ 0..=255 => Ok(ExitCode::from(code as u8)),
+        status @ -64..=-1 => {
+            if let Ok(sig) = Signal::try_from(-status) {
+                let _ = setrlimit(Resource::RLIMIT_CORE, 0, 0);
+                // SAFETY: SigDfl installs no handler, so no code runs in signal context.
+                let _ = unsafe { signal(sig, SigHandler::SigDfl) };
+                let _ = raise(sig);
+            }
+            Ok(ExitCode::from((128 - status) as u8))
+        }
+        other => bail!("invalid exit status {other}"),
     }
-    Ok(ExitCode::from(128 + sig as u8))
 }

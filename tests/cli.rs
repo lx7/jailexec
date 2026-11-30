@@ -1,9 +1,13 @@
+use nix::{
+    sys::signal::{Signal, kill},
+    unistd::Pid,
+};
 use std::{
     env,
     ffi::OsString,
-    io::{self, Write},
+    io::{self, Read, Write},
     os::unix::process::ExitStatusExt,
-    process::Command,
+    process::{Child, Command, Stdio},
 };
 
 fn jailexec() -> Command {
@@ -16,6 +20,10 @@ fn jailexec_busybox(args: &[&str]) -> Command {
     let mut command = jailexec();
     command.arg("--").arg(busybox).args(args);
     command
+}
+
+fn send_signal(child: &Child, signal: Signal) {
+    kill(Pid::from_raw(child.id() as i32), signal).unwrap();
 }
 
 #[test]
@@ -97,5 +105,35 @@ mod pid_namespace {
             .unwrap();
 
         assert_ne!(output.status.code(), Some(0));
+    }
+}
+
+mod signal_forwarding {
+    use super::*;
+
+    #[test]
+    fn sigterm_stops_a_program_without_handler() {
+        let mut jail = jailexec_busybox(&[
+            "sh",
+            "-c",
+            "echo ready; exec \"$JAILEXEC_BUSYBOX\" sleep 10",
+        ])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+        jail.stdout.take().unwrap().read_exact(&mut [0; 6]).unwrap();
+
+        send_signal(&jail, Signal::SIGTERM);
+
+        assert_eq!(jail.wait().unwrap().signal(), Some(libc::SIGTERM));
+    }
+
+    #[test]
+    fn program_starts_with_no_blocked_signals() {
+        let output = jailexec_busybox(&["grep", "SigBlk", "/proc/self/status"])
+            .output()
+            .unwrap();
+
+        assert_eq!(output.stdout, b"SigBlk:\t0000000000000000\n");
     }
 }
